@@ -14,6 +14,7 @@ export class InstantWatchAlertService {
     this.supabase = supabaseClient;
     this.resendService = resendService;
     this.notificationService = notificationService;
+    this.pushNotificationService = options.pushNotificationService || null;
     this.baseUrl = options.baseUrl || process.env.WEB_BASE_URL || 'https://www.decodoruloficial.ro';
     this.cooldownMs = options.cooldownMs || COOLDOWN_MS;
   }
@@ -133,6 +134,23 @@ export class InstantWatchAlertService {
             connectionId: connId,
           },
         });
+
+        if (this.pushNotificationService) {
+          try {
+            await this.pushNotificationService.sendToUser(userId, {
+              title: subject,
+              body: hit.stiri_title,
+              href: articleUrl,
+              data: {
+                type: 'instant_watch_alert',
+                watchId: hit.watch_id,
+                stiriId: hit.stiri_id,
+              },
+            }, { preferenceKey: 'instantAlerts' });
+          } catch (pushError) {
+            console.warn(`Instant push failed for ${userId}:`, pushError.message);
+          }
+        }
 
         results.sent += 1;
       } catch (sendError) {

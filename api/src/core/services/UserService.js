@@ -879,6 +879,93 @@ export class UserService {
   }
 
   /**
+   * Șterge contul utilizatorului autentificat (cerință App Store).
+   * Anulează abonamentul Stripe activ, șterge device-urile, anonimizează comentariile.
+   * @param {string} userId - ID-ul utilizatorului
+   * @returns {Promise<boolean>}
+   */
+  async deleteMyAccount(userId) {
+    try {
+      if (!userId) {
+        throw new GraphQLError('Utilizator invalid', {
+          extensions: { code: 'UNAUTHENTICATED' },
+        });
+      }
+
+      const { data: activeSubs } = await this.supabase
+        .from('subscriptions')
+        .select('id, stripe_subscription_id, status')
+        .eq('user_id', userId)
+        .in('status', ['ACTIVE', 'TRIALING', 'PAST_DUE']);
+
+      for (const sub of activeSubs || []) {
+        if (sub.stripe_subscription_id) {
+          try {
+            const { default: StripePaymentService } = await import('./StripePaymentService.js');
+            const stripe = new StripePaymentService();
+            await stripe.cancelStripeSubscription({
+              stripeSubscriptionId: sub.stripe_subscription_id,
+              immediate: true,
+            });
+          } catch (stripeError) {
+            console.warn('Stripe cancel during account deletion failed:', stripeError?.message || stripeError);
+          }
+        }
+
+        await this.supabase
+          .from('subscriptions')
+          .update({
+            status: 'CANCELED',
+            cancel_at_period_end: false,
+            canceled_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', sub.id);
+      }
+
+      await this.supabase
+        .from('user_devices')
+        .delete()
+        .eq('user_id', userId);
+
+      await this.supabase
+        .from('comments')
+        .update({
+          content: '[Comentariu șters]',
+          user_id: null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('user_id', userId);
+
+      await this.supabase
+        .from('profiles')
+        .update({
+          subscription_tier: 'free',
+          display_name: null,
+          avatar_url: null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', userId);
+
+      const { error: deleteError } = await this.supabase.auth.admin.deleteUser(userId);
+      if (deleteError) {
+        throw new GraphQLError(`Eroare la ștergerea contului: ${deleteError.message}`, {
+          extensions: { code: 'AUTH_ERROR' },
+        });
+      }
+
+      return true;
+    } catch (error) {
+      if (error instanceof GraphQLError) {
+        throw error;
+      }
+      throw new GraphQLError('Eroare internă la ștergerea contului', {
+        extensions: { code: 'INTERNAL_ERROR' },
+      });
+    }
+  }
+
+  /**
    * Verifică dacă un utilizator este admin
    * @param {string} userId - ID-ul utilizatorului
    * @returns {Promise<boolean>} True dacă utilizatorul este admin, false altfel

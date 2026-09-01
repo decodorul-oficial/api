@@ -22,6 +22,7 @@ export class DailyDigestService {
     this.resendService = options.resendService || new ResendEmailService();
     this.adminAlertService = options.adminAlertService || new AdminAlertService(supabaseClient, this.resendService);
     this.stiriService = options.stiriService || null;
+    this.pushNotificationService = options.pushNotificationService || null;
     this.baseUrl = options.baseUrl || process.env.WEB_BASE_URL || 'https://www.decodoruloficial.ro';
   }
 
@@ -648,6 +649,24 @@ export class DailyDigestService {
             ...categoryArticles.map((a) => Number(a.id)),
           ]);
           await this._createSlotDigestLog(user.user_id, runDay, runSlot, { primary: primary.length + categoryArticles.length, reference: reference.length }, 'SENT', null, emailResult.resendId, Date.now() - userStarted);
+
+          if (this.pushNotificationService) {
+            try {
+              const articleCount = primary.length + categoryArticles.length;
+              const pushTitle = articleCount === 1
+                ? '1 noutate legislativă'
+                : `${articleCount} noutăți legislative`;
+              const pushBody = (primary[0] || categoryArticles[0])?.title || 'Rezumat alerte zilnic';
+              await this.pushNotificationService.sendToUser(user.user_id, {
+                title: pushTitle,
+                body: pushBody,
+                href: this._manageAlertsUrl(),
+                data: { type: 'daily_digest', slot: runSlot, day: runDay },
+              }, { preferenceKey: 'dailyDigest' });
+            } catch (pushError) {
+              console.warn(`Digest push failed for ${user.user_id}:`, pushError.message);
+            }
+          }
 
           results.sent++;
           results.primaryArticlesSent += primary.length + categoryArticles.length;

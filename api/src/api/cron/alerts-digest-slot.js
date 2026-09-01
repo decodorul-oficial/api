@@ -7,6 +7,8 @@ import { ResendEmailService } from '../../core/services/ResendEmailService.js';
 import { AdminAlertService } from '../../core/services/AdminAlertService.js';
 import StiriService from '../../core/services/StiriService.js';
 import StiriRepository from '../../database/repositories/StiriRepository.js';
+import DeviceRepository from '../../database/repositories/DeviceRepository.js';
+import PushNotificationService from '../../core/services/PushNotificationService.js';
 
 export const config = {
   maxDuration: 60,
@@ -37,11 +39,14 @@ function buildServices() {
   const newsletterRepository = new NewsletterRepository(supabase);
   const stiriRepository = new StiriRepository(supabase);
   const stiriService = new StiriService(stiriRepository);
+  const deviceRepository = new DeviceRepository(supabase);
+  const pushNotificationService = new PushNotificationService(supabase, deviceRepository);
 
   return new DailyDigestService(supabase, emailTemplateService, newsletterRepository, {
     resendService,
     adminAlertService,
     stiriService,
+    pushNotificationService,
   });
 }
 

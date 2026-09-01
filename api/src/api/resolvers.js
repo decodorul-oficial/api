@@ -72,6 +72,9 @@ import { createAdminUsersResolvers } from './resolvers/adminUsersResolvers.js';
 import { createLegislationWatchResolvers } from './resolvers/legislationWatchResolvers.js';
 import { createProfessionPackResolvers } from './resolvers/professionPackResolvers.js';
 import { createNotificationResolvers } from './resolvers/notificationResolvers.js';
+import { createDeviceResolvers } from './resolvers/deviceResolvers.js';
+import DeviceRepository from '../database/repositories/DeviceRepository.js';
+import { DeviceService } from '../core/services/DeviceService.js';
 
 /**
  * Helper function to check if user has access to high limits (active subscription or trial)
@@ -195,6 +198,14 @@ export function createResolvers(services) {
 
   const notificationResolvers = createNotificationResolvers({
     notificationService,
+  });
+
+  const deviceRepository = new DeviceRepository(supabaseClient);
+  const deviceService = new DeviceService(deviceRepository, userRepository, supabaseClient);
+
+  const deviceResolvers = createDeviceResolvers({
+    deviceService,
+    userService,
   });
 
   // Minimal in-memory throttling map for updateOrderStatus (orderId+ip)
@@ -612,6 +623,7 @@ export function createResolvers(services) {
       ...legislationWatchResolvers.Query,
       ...professionPackResolvers.Query,
       ...notificationResolvers.Query,
+      ...deviceResolvers.Query,
       // Query-uri pentru știri
       getStiri: async (parent, args, context) => {
         try {
@@ -1942,6 +1954,7 @@ export function createResolvers(services) {
       ...legislationWatchResolvers.Mutation,
       ...professionPackResolvers.Mutation,
       ...notificationResolvers.Mutation,
+      ...deviceResolvers.Mutation,
       // Mutații pentru autentificare
       signUp: async (parent, { input }, context) => {
         try {

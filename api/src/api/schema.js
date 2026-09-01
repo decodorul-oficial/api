@@ -801,6 +801,44 @@ export const typeDefs = `#graphql
   }
 
   # =====================================================
+  # MOBILE APP TYPES
+  # =====================================================
+
+  type Device {
+    id: ID!
+    platform: String!
+    deviceName: String
+    appVersion: String
+    locale: String
+    lastSeenAt: String!
+    createdAt: String!
+    disabledAt: String
+  }
+
+  input RegisterDeviceInput {
+    expoPushToken: String!
+    platform: String!
+    deviceName: String
+    appVersion: String
+    locale: String
+  }
+
+  input PushPreferencesInput {
+    instantAlerts: Boolean
+    dailyDigest: Boolean
+    breakingNews: Boolean
+    quietHoursEnabled: Boolean
+    quietHoursStart: String
+    quietHoursEnd: String
+  }
+
+  type MobileConfig {
+    paymentChannel: String!
+    paymentsEnabled: Boolean!
+    minAppVersion: String!
+  }
+
+  # =====================================================
   # QUERIES
   # =====================================================
 
@@ -887,6 +925,9 @@ export const typeDefs = `#graphql
     # In-app notifications
     getMyNotifications(limit: Int, offset: Int): [UserNotification!]!
     unreadNotificationCount: Int!
+
+    # Mobile app config
+    getMobileConfig: MobileConfig!
     
     # =====================================================
     # COMMENT QUERIES
@@ -1688,6 +1729,12 @@ export const typeDefs = `#graphql
     markNotificationRead(id: ID!): UserNotification!
     markAllNotificationsRead: Int!
     rateAlert(notificationId: ID!, rating: Int!): Boolean!
+
+    # Mobile app
+    registerDevice(input: RegisterDeviceInput!): Device!
+    unregisterDevice(token: String!): Boolean!
+    updatePushPreferences(input: PushPreferencesInput!): UserPreferences!
+    deleteMyAccount(confirmation: String!): Boolean!
     
     # =====================================================
     # EMAIL TEMPLATE MUTATIONS (ADMIN ONLY)

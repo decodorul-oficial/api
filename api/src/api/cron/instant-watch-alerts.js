@@ -2,6 +2,8 @@ import { createClient } from '@supabase/supabase-js';
 import { ResendEmailService } from '../../core/services/ResendEmailService.js';
 import { NotificationService } from '../../core/services/NotificationService.js';
 import { InstantWatchAlertService } from '../../core/services/InstantWatchAlertService.js';
+import DeviceRepository from '../../database/repositories/DeviceRepository.js';
+import PushNotificationService from '../../core/services/PushNotificationService.js';
 
 export const config = {
   maxDuration: 60,
@@ -27,7 +29,11 @@ function verifyWebhookAuth(req) {
 function buildService() {
   const resendService = new ResendEmailService();
   const notificationService = new NotificationService(supabase);
-  return new InstantWatchAlertService(supabase, resendService, notificationService);
+  const deviceRepository = new DeviceRepository(supabase);
+  const pushNotificationService = new PushNotificationService(supabase, deviceRepository);
+  return new InstantWatchAlertService(supabase, resendService, notificationService, {
+    pushNotificationService,
+  });
 }
 
 export default async function handler(req, res) {

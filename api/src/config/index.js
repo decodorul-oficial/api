@@ -38,7 +38,17 @@ export const securityConfig = {
     origin: process.env.CORS_ORIGIN || '*',
     credentials: true,
     methods: ['GET', 'POST', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-Internal-API-Key', 'X-Captcha-Token', 'X-Recaptcha-Token']
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'X-Requested-With',
+      'X-Internal-API-Key',
+      'X-Captcha-Token',
+      'X-Recaptcha-Token',
+      'X-Client',
+      'X-Device-Id',
+      'X-Session-Id',
+    ]
   },
   rateLimit: {
     windowMs: 15 * 60 * 1000, // 15 minute

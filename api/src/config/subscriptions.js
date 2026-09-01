@@ -13,9 +13,9 @@
  */
 export const SUBSCRIPTION_TIERS = {
   free: {
-    requestsPerDay: 100,
+    requestsPerDay: 500,
     name: 'Free',
-    description: 'Plan gratuit cu limită de 100 de cereri pe zi'
+    description: 'Plan gratuit cu limită de 500 de cereri pe zi'
   },
   pro: {
     requestsPerDay: 5000,

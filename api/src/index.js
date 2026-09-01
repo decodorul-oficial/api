@@ -105,6 +105,8 @@ import { EmailTemplateRepository } from './database/repositories/EmailTemplateRe
 import { EmailTemplateService } from './core/services/EmailTemplateService.js';
 import { ResendEmailService } from './core/services/ResendEmailService.js';
 import { AdminAlertService } from './core/services/AdminAlertService.js';
+import DeviceRepository from './database/repositories/DeviceRepository.js';
+import PushNotificationService from './core/services/PushNotificationService.js';
 
 // Importă middleware-urile
 import { createAuthMiddleware } from './middleware/auth.js';
@@ -121,6 +123,7 @@ import { createResolvers } from './api/resolvers.js';
 import webhookRoutes from './routes/webhook.js';
 import paymentStripeRoutes from './routes/payment-stripe.js';
 import paymentStripeWebhookApiRoutes from './routes/payment-stripe-webhook-api.js';
+import revenuecatWebhookRoutes from './routes/revenuecat-webhook.js';
 
 // Variabile globale pentru serverless
 let server = null;
@@ -217,11 +220,13 @@ async function initializeServer() {
     const emailTemplateService = new EmailTemplateService(emailTemplateRepository);
     const resendEmailService = new ResendEmailService();
     const adminAlertService = new AdminAlertService(serviceClient, resendEmailService);
+    const deviceRepository = new DeviceRepository(serviceClient);
+    const pushNotificationService = new PushNotificationService(serviceClient, deviceRepository);
     const dailyDigestService = new DailyDigestService(
       serviceClient,
       emailTemplateService,
       newsletterRepository,
-      { resendService: resendEmailService, adminAlertService, stiriService }
+      { resendService: resendEmailService, adminAlertService, stiriService, pushNotificationService }
     );
 
     // Creează resolver-ii
@@ -343,7 +348,10 @@ async function initializeServer() {
             user: req.user,
             supabase: supabaseClient.getServiceClient(),
             req,
-            isInternalRequest
+            isInternalRequest,
+            clientApp: req.headers['x-client'] || null,
+            deviceId: req.headers['x-device-id'] || null,
+            sessionId: req.headers['x-session-id'] || getCookieValue(req.headers?.cookie, 'mo_session') || null,
           };
         }
       })
@@ -437,6 +445,7 @@ async function initializeServer() {
 
     // Webhook routes
     app.use('/webhook', webhookRoutes);
+    app.use('/webhook/revenuecat', revenuecatWebhookRoutes);
 
     // Stripe webhook (același handler ca /webhook/stripe); body brut în req.rawBody
     app.use('/api/payment/stripe', paymentStripeWebhookApiRoutes);
@@ -456,6 +465,7 @@ async function initializeServer() {
           health: '/health',
           webhook: '/webhook',
           stripeWebhook: '/webhook/stripe',
+          revenuecatWebhook: '/webhook/revenuecat',
           stripeWebhookApi: '/api/payment/stripe/webhook',
           stripeCheckout: '/payment/stripe/checkout-session',
           stripeCustomerPortal: '/payment/stripe/customer-portal'
