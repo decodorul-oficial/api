@@ -79,6 +79,7 @@ import {
 
 // Importă clientul Supabase
 import supabaseClient from './database/supabaseClient.js';
+import { isMaintenanceMode } from './utils/maintenanceMode.js';
 
 // Importă repository-urile
 import StiriRepository from './database/repositories/StiriRepository.js';
@@ -356,7 +357,7 @@ async function initializeServer() {
 
     app.use('/graphql', ...graphqlMiddlewares);
 
-    // Endpoint de health check
+    // Endpoint de health check (liveness — fără ping DB)
     app.get('/health', (req, res) => {
       res.json({
         status: 'healthy',
@@ -364,6 +365,60 @@ async function initializeServer() {
         version: '1.0.0',
         environment: process.env.NODE_ENV || 'development'
       });
+    });
+
+    // Readiness: mentenanță planificată sau probe ieftin pe Supabase Data API
+    app.get('/health/ready', async (req, res) => {
+      const timestamp = new Date().toISOString();
+
+      if (isMaintenanceMode()) {
+        return res.status(503).json({
+          ok: false,
+          code: 'MAINTENANCE',
+          db: 'unknown',
+          timestamp
+        });
+      }
+
+      const PROBE_MS = 3000;
+      try {
+        const serviceClient = supabaseClient.getServiceClient();
+        const probe = serviceClient
+          .from('subscription_tiers')
+          .select('id', { head: true, count: 'exact' })
+          .limit(1);
+
+        const { error } = await Promise.race([
+          probe,
+          new Promise((_, reject) => {
+            setTimeout(() => reject(new Error('DB_PROBE_TIMEOUT')), PROBE_MS);
+          })
+        ]);
+
+        if (error) {
+          console.error('GET /health/ready supabase error:', error.message || error);
+          return res.status(503).json({
+            ok: false,
+            code: 'DB_UNAVAILABLE',
+            db: 'down',
+            timestamp
+          });
+        }
+
+        return res.status(200).json({
+          ok: true,
+          db: 'up',
+          timestamp
+        });
+      } catch (err) {
+        console.error('GET /health/ready failed:', err?.message || err);
+        return res.status(503).json({
+          ok: false,
+          code: 'DB_UNAVAILABLE',
+          db: 'down',
+          timestamp
+        });
+      }
     });
 
     // Endpoint REST: Vizualizare știre după ID cu tracking vizualizări
@@ -454,6 +509,7 @@ async function initializeServer() {
         endpoints: {
           graphql: '/graphql',
           health: '/health',
+          healthReady: '/health/ready',
           webhook: '/webhook',
           stripeWebhook: '/webhook/stripe',
           stripeWebhookApi: '/api/payment/stripe/webhook',

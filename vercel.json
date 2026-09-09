@@ -61,6 +61,14 @@
     {
       "source": "/graphql",
       "destination": "/api/src/index.js"
+    },
+    {
+      "source": "/health",
+      "destination": "/api/src/index.js"
+    },
+    {
+      "source": "/health/ready",
+      "destination": "/api/src/index.js"
     }
   ],
   "crons": [
