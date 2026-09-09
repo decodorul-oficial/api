@@ -110,18 +110,9 @@ export class FavoriteNewsRepository {
         orderDirection = 'DESC'
       } = options;
 
-      // Obține știrile favorite cu informații de paginare și datele știrii
       const { data: favoriteNews, error: favoriteError } = await this.supabase
         .from('favorite_news')
-        .select(`
-          *,
-          stiri!favorite_news_news_id_fkey(
-            title,
-            publication_date,
-            view_count,
-            content
-          )
-        `)
+        .select('id, user_id, news_id, created_at, updated_at')
         .eq('user_id', userId)
         .order(orderBy, { ascending: orderDirection === 'ASC' })
         .range(offset, offset + limit - 1);
@@ -129,6 +120,32 @@ export class FavoriteNewsRepository {
       if (favoriteError) {
         throw new Error(`Failed to fetch favorite news: ${favoriteError.message}`);
       }
+
+      const newsIds = (favoriteNews || [])
+        .map((row) => row.news_id)
+        .filter((id) => id != null);
+
+      let stiriById = new Map();
+      if (newsIds.length > 0) {
+        const { data: stiriRows, error: stiriError } = await this.supabase
+          .from('stiri_list')
+          .select('id, title, publication_date, view_count, content')
+          .in('id', newsIds);
+
+        if (stiriError) {
+          throw new Error(`Failed to fetch favorite stiri previews: ${stiriError.message}`);
+        }
+
+        stiriById = new Map((stiriRows || []).map((row) => [String(row.id), row]));
+      }
+
+      const enrichedFavorites = (favoriteNews || []).map((item) => {
+        const stiri = stiriById.get(String(item.news_id)) || null;
+        return {
+          ...item,
+          stiri
+        };
+      });
 
       // Obține numărul total de știri favorite
       const { count: totalCount, error: countError } = await this.supabase
@@ -147,7 +164,7 @@ export class FavoriteNewsRepository {
       const totalPages = Math.ceil(totalCount / limit);
 
       return {
-        favoriteNews: favoriteNews || [],
+        favoriteNews: enrichedFavorites,
         pagination: {
           totalCount: totalCount || 0,
           hasNextPage,

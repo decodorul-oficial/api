@@ -1517,7 +1517,8 @@ class SubscriptionService {
         .order('price', { ascending: true });
 
       if (error) {
-        throw new Error('Failed to fetch subscription tiers');
+        const detail = error.message || error.code || 'unknown supabase error';
+        throw new Error(`Failed to fetch subscription tiers: ${detail}`);
       }
 
       // Transform tiers to include missing fields with default values and map database fields to GraphQL fields

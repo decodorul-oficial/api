@@ -6,6 +6,13 @@
 
 import { GraphQLError } from 'graphql';
 
+/** Coloane pentru listă/feed — view `stiri_list` (content preview, fără body/topics/entities). */
+export const STIRI_LIST_SELECT =
+  'id, title, publication_date, created_at, filename, view_count, predicted_views, content';
+
+/** Coloane complete pentru detaliu articol. */
+export const STIRI_DETAIL_SELECT = '*';
+
 /**
  * Repository pentru gestionarea știrilor
  */
@@ -20,6 +27,7 @@ export class StiriRepository {
       ? supabaseClient.schema('public')
       : supabaseClient;
     this.tableName = 'stiri';
+    this.listTableName = 'stiri_list';
   }
 
   /**
@@ -95,8 +103,8 @@ export class StiriRepository {
   async getStiri({ limit = 10, offset = 0, orderBy = 'publication_date', orderDirection = 'desc' } = {}) {
     try {
       const { data, error, count } = await this.publicSchema
-        .from(this.tableName)
-        .select('*', { count: 'exact' })
+        .from(this.listTableName)
+        .select(STIRI_LIST_SELECT, { count: 'exact' })
         .order(orderBy, { ascending: orderDirection === 'asc' })
         .range(offset, offset + limit - 1);
 
@@ -135,8 +143,8 @@ export class StiriRepository {
     try {
       // PostgREST nu suportă direct unaccent aici; folosim ILIKE pentru a permite cazuri insensibile
       const { data, error, count } = await this.publicSchema
-        .from(this.tableName)
-        .select('*', { count: 'exact' })
+        .from(this.listTableName)
+        .select(STIRI_LIST_SELECT, { count: 'exact' })
         .filter('content->>category', 'ilike', category)
         .order(orderBy, { ascending: orderDirection === 'asc' })
         .range(offset, offset + limit - 1);
@@ -277,7 +285,7 @@ export class StiriRepository {
     try {
       const { data, error } = await this.publicSchema
         .from(this.tableName)
-        .select('*')
+        .select(STIRI_DETAIL_SELECT)
         .eq('id', id)
         .single();
 
@@ -296,6 +304,75 @@ export class StiriRepository {
         throw error;
       }
       throw new GraphQLError('Eroare internă la preluarea știrii', {
+        extensions: { code: 'INTERNAL_ERROR' }
+      });
+    }
+  }
+
+  /**
+   * Verifică existența unei știri fără a trage content-ul complet.
+   * @param {number} id
+   * @returns {Promise<boolean>}
+   */
+  async stireExists(id) {
+    try {
+      const { data, error } = await this.publicSchema
+        .from(this.tableName)
+        .select('id')
+        .eq('id', id)
+        .maybeSingle();
+
+      if (error) {
+        throw new GraphQLError(`Eroare la verificarea știrii: ${error.message}`, {
+          extensions: { code: 'DATABASE_ERROR' }
+        });
+      }
+
+      return Boolean(data?.id);
+    } catch (error) {
+      if (error instanceof GraphQLError) {
+        throw error;
+      }
+      throw new GraphQLError('Eroare internă la verificarea știrii', {
+        extensions: { code: 'INTERNAL_ERROR' }
+      });
+    }
+  }
+
+  /**
+   * Obține mai multe știri după ID cu proiecție de listă (content preview).
+   * @param {number[]} ids
+   * @returns {Promise<Array>}
+   */
+  async getStiriByIdsListProjection(ids = []) {
+    try {
+      const numericIds = [...new Set(
+        (ids || [])
+          .map((id) => Number(id))
+          .filter((id) => Number.isFinite(id) && id > 0)
+      )];
+
+      if (numericIds.length === 0) {
+        return [];
+      }
+
+      const { data, error } = await this.publicSchema
+        .from(this.listTableName)
+        .select(STIRI_LIST_SELECT)
+        .in('id', numericIds);
+
+      if (error) {
+        throw new GraphQLError(`Eroare la preluarea știrilor după ID: ${error.message}`, {
+          extensions: { code: 'DATABASE_ERROR' }
+        });
+      }
+
+      return data || [];
+    } catch (error) {
+      if (error instanceof GraphQLError) {
+        throw error;
+      }
+      throw new GraphQLError('Eroare internă la preluarea știrilor după ID', {
         extensions: { code: 'INTERNAL_ERROR' }
       });
     }

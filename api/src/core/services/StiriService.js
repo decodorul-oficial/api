@@ -649,9 +649,9 @@ export class StiriService {
       const safeLimit = Math.min(Math.max(1, Number(limit) || 5), 20); // Entre 1 și 20
       const safeMinScore = Number(minScore) || 0.5;
 
-      // Verifică dacă știrea exists
-      const targetStory = await this.stiriRepository.getStireById(numericId);
-      if (!targetStory) {
+      // Verifică dacă știrea exists (fără content full)
+      const exists = await this.stiriRepository.stireExists(numericId);
+      if (!exists) {
         throw new GraphQLError('Știrea nu a fost găsită', {
           extensions: { code: 'NOT_FOUND' }
         });
@@ -664,27 +664,37 @@ export class StiriService {
         minScore: safeMinScore
       });
 
-      // Obține informații complete pentru fiecare știre relacionată
-      const enrichedStories = await Promise.all(
-        relatedStories.map(async (relatedStory) => {
-          const fullStory = await this.stiriRepository.getStireById(relatedStory.id);
-          if (!fullStory) {
-            return null; // Skip dacă știrea nu mai există
-          }
-          
-          const { topics, entities, ...storyWithoutExcluded } = fullStory;
-          return {
-            ...storyWithoutExcluded,
-            content: buildListContentPreview(fullStory.content),
-            relevance_score: relatedStory.relevance_score,
-            relevance_reasons: relatedStory.relevance_reasons,
-            category: relatedStory.category
-          };
-        })
-      );
+      if (!relatedStories.length) {
+        return [];
+      }
 
-      // Filtrează din rezultate știrile care nu au fost găsite
-      return enrichedStories.filter(story => story !== null);
+      // Un singur select pe stiri_list (preview) în loc de N× select('*')
+      const relatedIds = relatedStories.map((r) => r.id);
+      const listRows = await this.stiriRepository.getStiriByIdsListProjection(relatedIds);
+      const byId = new Map(listRows.map((row) => [Number(row.id), row]));
+
+      const enrichedStories = relatedStories.map((relatedStory) => {
+        const listStory = byId.get(Number(relatedStory.id));
+        if (!listStory) {
+          return null;
+        }
+
+        // Forma snake_case așteptată de resolverul GraphQL getRelatedStories
+        return {
+          id: listStory.id,
+          title: listStory.title,
+          publication_date: listStory.publication_date,
+          content: buildListContentPreview(listStory.content),
+          created_at: listStory.created_at,
+          filename: listStory.filename,
+          view_count: listStory.view_count || 0,
+          category: relatedStory.category,
+          relevance_score: relatedStory.relevance_score,
+          relevance_reasons: relatedStory.relevance_reasons
+        };
+      });
+
+      return enrichedStories.filter((story) => story !== null);
     } catch (error) {
       if (error instanceof GraphQLError) {
         throw error;
