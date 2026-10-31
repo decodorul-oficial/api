@@ -119,6 +119,7 @@ import typeDefs from './api/schema.js';
 import { createResolvers } from './api/resolvers.js';
 
 // Importă webhook routes
+import { attachOriginLogger } from './logging/originLog.js';
 import webhookRoutes from './routes/webhook.js';
 import paymentStripeRoutes from './routes/payment-stripe.js';
 import paymentStripeWebhookApiRoutes from './routes/payment-stripe-webhook-api.js';
@@ -355,7 +356,7 @@ async function initializeServer() {
       graphqlMiddlewares.unshift(internalApiKeyMiddleware);
     }
 
-    app.use('/graphql', ...graphqlMiddlewares);
+    app.use('/graphql', attachOriginLogger({ route: '/graphql' }), ...graphqlMiddlewares);
 
     // Endpoint de health check (liveness — fără ping DB)
     app.get('/health', (req, res) => {
@@ -368,7 +369,7 @@ async function initializeServer() {
     });
 
     // Readiness: mentenanță planificată sau probe ieftin pe Supabase Data API
-    app.get('/health/ready', async (req, res) => {
+    app.get('/health/ready', attachOriginLogger({ route: '/health/ready', rollup: true }), async (req, res) => {
       const timestamp = new Date().toISOString();
 
       if (isMaintenanceMode()) {
