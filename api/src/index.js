@@ -553,6 +553,9 @@ export default async function handler(req, res) {
     };
     
     const started = Date.now();
+    // Express rewrites req.url to "/" inside app.use('/graphql'), so capture
+    // the path before the app runs.
+    const requestPath = String(req.url || '').split('?')[0];
     let bytesOut = 0;
     const originalWrite = res.write.bind(res);
     const originalEnd = res.end.bind(res);
@@ -568,12 +571,9 @@ export default async function handler(req, res) {
     };
     res.end = function endWithLog(...args) {
       bytesOut += countChunk(args[0]);
-      const path = String(expressReq.url || req.url || '').split('?')[0];
+      const path = requestPath.replace('/api', '');
       const isGraphql = path === '/graphql' || path.endsWith('/graphql');
       const isReady = path === '/health/ready' || path.endsWith('/health/ready');
-      if (!isGraphql && !isReady) {
-        console.info('[origin-log] skip', path);
-      }
       if (isGraphql || isReady) {
         const bytesIn = Buffer.isBuffer(expressReq.rawBody)
           ? expressReq.rawBody.length
