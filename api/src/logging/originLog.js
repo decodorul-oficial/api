@@ -29,7 +29,7 @@ export function classifyActor(userAgent) {
   return 'human';
 }
 
-function clientIp(req) {
+export function clientIp(req) {
   const forwarded = req.headers?.['x-forwarded-for'];
   if (typeof forwarded === 'string' && forwarded.trim()) {
     return forwarded.split(',')[0].trim();
@@ -41,7 +41,7 @@ function clientIp(req) {
   return typeof realIp === 'string' && realIp.trim() ? realIp.trim() : null;
 }
 
-function hashClient(ip) {
+export function hashClient(ip) {
   if (!ip) return null;
   const salt = process.env.ORIGIN_LOG_SALT || 'decodorul-origin-log';
   return createHash('sha256').update(`${salt}:${ip}`).digest('hex').slice(0, 16);
@@ -109,6 +109,33 @@ function schedule(task) {
   // Register before the response finishes. A dynamic import here resolves
   // after the serverless invocation is frozen, so the insert never lands.
   waitUntil(safe);
+}
+
+export function logCompletedApiResponse({
+  route,
+  method,
+  status,
+  bytesIn,
+  bytesOut,
+  durationMs,
+  op,
+  actor,
+  clientHash,
+  rollup = false,
+}) {
+  console.info('[origin-log] schedule', route, status, bytesOut);
+  schedule(writeOriginLog({
+    route,
+    method,
+    status,
+    bytesIn,
+    bytesOut,
+    durationMs,
+    op,
+    actor,
+    clientHash,
+    rollup,
+  }));
 }
 
 export function attachOriginLogger({ route, rollup = false }) {

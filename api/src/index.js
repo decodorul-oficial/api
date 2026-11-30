@@ -119,7 +119,7 @@ import typeDefs from './api/schema.js';
 import { createResolvers } from './api/resolvers.js';
 
 // Importă webhook routes
-import { attachOriginLogger } from './logging/originLog.js';
+import { classifyActor, clientIp, hashClient, logCompletedApiResponse, operationNameFromBody } from './logging/originLog.js';
 import webhookRoutes from './routes/webhook.js';
 import paymentStripeRoutes from './routes/payment-stripe.js';
 import paymentStripeWebhookApiRoutes from './routes/payment-stripe-webhook-api.js';
@@ -356,7 +356,7 @@ async function initializeServer() {
       graphqlMiddlewares.unshift(internalApiKeyMiddleware);
     }
 
-    app.use('/graphql', attachOriginLogger({ route: '/graphql' }), ...graphqlMiddlewares);
+    app.use('/graphql', ...graphqlMiddlewares);
 
     // Endpoint de health check (liveness — fără ping DB)
     app.get('/health', (req, res) => {
@@ -369,7 +369,7 @@ async function initializeServer() {
     });
 
     // Readiness: mentenanță planificată sau probe ieftin pe Supabase Data API
-    app.get('/health/ready', attachOriginLogger({ route: '/health/ready', rollup: true }), async (req, res) => {
+    app.get('/health/ready', async (req, res) => {
       const timestamp = new Date().toISOString();
 
       if (isMaintenanceMode()) {
@@ -552,15 +552,55 @@ export default async function handler(req, res) {
       originalUrl: req.url.replace('/api', '')
     };
     
+    const started = Date.now();
+    let bytesOut = 0;
+    const originalWrite = res.write.bind(res);
+    const originalEnd = res.end.bind(res);
+    const countChunk = (chunk) => {
+      if (chunk == null || typeof chunk === 'function') return 0;
+      if (Buffer.isBuffer(chunk) || chunk instanceof Uint8Array) return chunk.byteLength ?? chunk.length;
+      if (typeof chunk === 'string') return Buffer.byteLength(chunk);
+      return 0;
+    };
+    res.write = function writeWithCount(...args) {
+      bytesOut += countChunk(args[0]);
+      return originalWrite(...args);
+    };
+    res.end = function endWithLog(...args) {
+      bytesOut += countChunk(args[0]);
+      const path = String(expressReq.url || req.url || '').split('?')[0];
+      const isGraphql = path === '/graphql' || path.endsWith('/graphql');
+      const isReady = path === '/health/ready' || path.endsWith('/health/ready');
+      if (!isGraphql && !isReady) {
+        console.info('[origin-log] skip', path);
+      }
+      if (isGraphql || isReady) {
+        const bytesIn = Buffer.isBuffer(expressReq.rawBody)
+          ? expressReq.rawBody.length
+          : Number(req.headers?.['content-length'] || 0) || 0;
+        logCompletedApiResponse({
+          route: isGraphql ? '/graphql' : '/health/ready',
+          method: req.method || 'GET',
+          status: res.statusCode || 200,
+          bytesIn,
+          bytesOut,
+          durationMs: Date.now() - started,
+          op: isGraphql ? operationNameFromBody(expressReq.body) : null,
+          actor: classifyActor(req.headers?.['user-agent']),
+          clientHash: hashClient(clientIp(req)),
+          rollup: isReady,
+        });
+      }
+      return originalEnd(...args);
+    };
+
     const expressRes = {
       ...res,
       setHeader: (name, value) => res.setHeader(name, value),
-      write: (data) => res.write(data),
-      end: (data) => res.end(data)
+      write: (...args) => res.write(...args),
+      end: (...args) => res.end(...args)
     };
 
-    // Keep the invocation alive until Express finishes the response, so the
-    // origin log registered with waitUntil is not dropped on return.
     await new Promise((resolve, reject) => {
       res.once('finish', resolve);
       res.once('error', reject);
