@@ -1,4 +1,5 @@
 import { createHash } from 'crypto';
+import { waitUntil } from '@vercel/functions';
 import { supabaseConfig } from '../config/index.js';
 
 const ACTORS = new Set([
@@ -105,11 +106,9 @@ function schedule(task) {
   const safe = Promise.resolve(task).catch((error) => {
     console.error('[origin-log]', error?.message || error);
   });
-  import('@vercel/functions')
-    .then((mod) => {
-      if (typeof mod.waitUntil === 'function') mod.waitUntil(safe);
-    })
-    .catch(() => {});
+  // Register before the response finishes. A dynamic import here resolves
+  // after the serverless invocation is frozen, so the insert never lands.
+  waitUntil(safe);
 }
 
 export function attachOriginLogger({ route, rollup = false }) {

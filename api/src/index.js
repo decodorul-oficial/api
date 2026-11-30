@@ -559,8 +559,13 @@ export default async function handler(req, res) {
       end: (data) => res.end(data)
     };
 
-    // Procesează request-ul prin Express
-    app(expressReq, expressRes);
+    // Keep the invocation alive until Express finishes the response, so the
+    // origin log registered with waitUntil is not dropped on return.
+    await new Promise((resolve, reject) => {
+      res.once('finish', resolve);
+      res.once('error', reject);
+      app(expressReq, expressRes);
+    });
 
   } catch (error) {
     console.error('❌ Eroare în handler serverless:', error);
